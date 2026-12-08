@@ -21,6 +21,10 @@ export function readyDatabase() {
         await db.prepare(migration.statement).run();
       }
     }
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_alert_delivery_due ON notification_deliveries(status,next_attempt_at,locked_until)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_weekly_reports_delivery ON weekly_reports(delivered_at,next_attempt_at,period_end)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_reply_events_draft_created ON reply_draft_events(draft_id,created_at DESC)").run();
+    await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_insight_clusters_dedupe_key ON insight_clusters(workspace_id,dedupe_key) WHERE dedupe_key IS NOT NULL").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS idx_google_notification_status_lease ON google_notification_events(status,locked_until)").run();
     await db.prepare("UPDATE google_connections SET encrypted_refresh_token_key_id=substr(substr(encrypted_refresh_token,4),1,instr(substr(encrypted_refresh_token,4),'.')-1) WHERE encrypted_refresh_token_key_id IS NULL AND encrypted_refresh_token LIKE 'v1.%'").run();
     await db.prepare("UPDATE google_connections SET encrypted_access_token_key_id=substr(substr(encrypted_access_token,4),1,instr(substr(encrypted_access_token,4),'.')-1) WHERE encrypted_access_token_key_id IS NULL AND encrypted_access_token LIKE 'v1.%'").run();

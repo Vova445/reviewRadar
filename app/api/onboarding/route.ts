@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticatedUser } from "../../../server/d1-auth";
 import { readyDatabase } from "../../../server/d1";
+import { requireWorkspaceCapability } from "../../../server/workspace-auth";
 
 async function getContext(request: Request) {
   const auth = await authenticatedUser(request);
@@ -31,7 +32,8 @@ export async function PATCH(request: Request) {
   if (!context) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const body = await request.json().catch(() => null) as { step?: unknown; completed?: unknown; selectedLocationIds?: unknown } | null;
   if (typeof body?.step !== "number" || !Number.isInteger(body.step) || body.step < 1 || body.step > 4 || (body.completed !== undefined && typeof body.completed !== "boolean") || (body.selectedLocationIds !== undefined && (!Array.isArray(body.selectedLocationIds) || !body.selectedLocationIds.every((id) => typeof id === "string")))) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
-  const { db, workspace } = context;
+  const { auth, db, workspace } = context;
+  if (!await requireWorkspaceCapability(auth.user.id, workspace.id, "workspace:manage", db)) return NextResponse.json({ error: "workspace_not_found" }, { status: 404 });
   const previous = await db.prepare("SELECT current_step,completed_steps,selected_location_ids FROM onboarding_state WHERE workspace_id=?").bind(workspace.id).first<{ current_step: number; completed_steps: string; selected_location_ids: string }>();
   const completed = new Set<number>(JSON.parse(previous?.completed_steps ?? "[]"));
   if (body.completed) completed.add(body.step); else completed.delete(body.step);

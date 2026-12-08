@@ -8,8 +8,13 @@ import { withRequestId } from "./server/request-context";
 import { logError } from "./server/logger";
 import { markGooglePubSubQueueFailure, processGooglePubSubQueueMessage, type GooglePushQueueMessage } from "./server/google-pubsub";
 import { readyDatabase } from "./server/d1";
+import { generateDailyInsights } from "./server/daily-insights";
+import { reconcileEntitlementCounters } from "./server/entitlements";
+import { reconcileStripeSubscriptions } from "./server/stripe-reconciliation";
+import { deliverPendingAlerts } from "./server/alert-delivery";
+import { deliverPendingWeeklyReports, generateWeeklyReports } from "./server/weekly-reports";
 
-type WorkerEnv = Cloudflare.Env & { DB?: D1Database; ANALYSIS_QUEUE?: Queue<AnalysisMessage>; GOOGLE_SYNC_QUEUE?: Queue<GooglePushQueueMessage>; OPENAI_API_KEY?: string; OPENAI_MODEL?: string; SENTRY_DSN?: string; SENTRY_ENVIRONMENT?: string };
+type WorkerEnv = Cloudflare.Env & { DB?: D1Database; ANALYSIS_QUEUE?: Queue<AnalysisMessage>; GOOGLE_SYNC_QUEUE?: Queue<GooglePushQueueMessage>; OPENAI_API_KEY?: string; OPENAI_MODEL?: string; STRIPE_SECRET_KEY?: string; RESEND_API_KEY?: string; EMAIL_FROM?: string; TELEGRAM_BOT_TOKEN?: string; APP_BASE_URL?: string; SENTRY_DSN?: string; SENTRY_ENVIRONMENT?: string };
 
 const worker = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext) {
@@ -31,7 +36,11 @@ const worker = {
     const db = env.DB;
     if (controller.cron === "0 3 * * *") {
       const requestId=`cron-${crypto.randomUUID()}`;
-      ctx.waitUntil(Sentry.withScope((scope)=>{scope.setTag("request_id",requestId);return withRequestId(requestId,()=>purgeExpiredReviews(db));}));
+      ctx.waitUntil(Sentry.withScope((scope)=>{scope.setTag("request_id",requestId);return withRequestId(requestId,async()=>{await purgeExpiredReviews(db);await generateDailyInsights(db);await deliverPendingWeeklyReports(db,env);await reconcileEntitlementCounters(db);await reconcileStripeSubscriptions(db,env.STRIPE_SECRET_KEY);});}));
+    }
+    else if (controller.cron === "0 4 * * 1") {
+      const requestId=`cron-${crypto.randomUUID()}`;
+      ctx.waitUntil(Sentry.withScope((scope)=>{scope.setTag("request_id",requestId);return withRequestId(requestId,async()=>{await generateWeeklyReports(db,env);});}));
     }
     else if (controller.cron === "*/5 * * * *") {
       const requestId=`cron-${crypto.randomUUID()}`;
@@ -39,6 +48,7 @@ const worker = {
         try{
           await processNextAccountDeletion(db);
           await processNextSyncJob(db);
+          await deliverPendingAlerts(db,env);
           const failed=await db.prepare("SELECT COUNT(*) count FROM sync_jobs WHERE status='failed'").first<{count:number}>();
           Sentry.metrics.gauge("sync.jobs.failed",Number(failed?.count??0));
           if (env.ANALYSIS_QUEUE) await deliverPendingAnalysis(db, env.ANALYSIS_QUEUE);
@@ -85,7 +95,7 @@ const worker = {
           await processAnalysis(message.body, env.DB!, new OpenAIReviewProvider(env.OPENAI_API_KEY, env.OPENAI_MODEL || "gpt-4o-mini"));
           message.ack();
         } catch (error) {
-          await env.DB!.prepare("UPDATE analysis_jobs SET error=?,updated_at=? WHERE id=? AND status!='completed'").bind(String(error).slice(0,300), Date.now(), message.body.jobId).run();
+          await env.DB!.prepare("UPDATE analysis_jobs SET status='failed',error=?,updated_at=? WHERE id=? AND status!='completed'").bind(String(error).slice(0,300), Date.now(), message.body.jobId).run();
           logError("analysis_job_failed");
           throw error;
         }

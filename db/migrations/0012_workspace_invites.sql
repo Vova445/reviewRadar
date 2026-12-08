@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS workspace_invites (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, email TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('ADMIN','MEMBER','VIEWER')), token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, accepted_at INTEGER, revoked_at INTEGER, invited_by TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_invites_active_email ON workspace_invites(workspace_id,email) WHERE accepted_at IS NULL AND revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_workspace_invites_workspace ON workspace_invites(workspace_id,created_at DESC);

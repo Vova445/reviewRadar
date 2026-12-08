@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import { currentRequestId } from "./request-context";
 
-export type AuditEventType = "login" | "logout" | "connect" | "disconnect" | "delete" | "role_change";
+export type AuditEventType = "login" | "logout" | "connect" | "disconnect" | "delete" | "role_change" | "export";
 const sensitiveKey = /(?:token|password|passphrase|email|comment|^review$|reviewtext|reviewbody|requestbody|body|content|cookie|authorization|secret|(?:oauth|auth|callback)?code|user.?id|workspace.?id|location.?id|job.?id)/i;
 const emailPattern = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const bearerPattern = /\bBearer\s+[A-Z0-9._~+/=-]+/gi;

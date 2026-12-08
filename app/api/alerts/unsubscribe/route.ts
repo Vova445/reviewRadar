@@ -1,0 +1,5 @@
+import { NextResponse } from "next/server";
+import { readyDatabase } from "../../../../server/d1";
+import { digest } from "../../../../server/account-email";
+export const dynamic="force-dynamic";
+export async function GET(request:Request){const token=new URL(request.url).searchParams.get("token")||"";const db=await readyDatabase(),hash=await digest(token),row=await db.prepare("SELECT channel_id FROM notification_unsubscribe_tokens WHERE token_hash=? AND used_at IS NULL").bind(hash).first<{channel_id:string}>();if(!row)return new Response("This unsubscribe link is invalid or already used.",{status:410,headers:{"Content-Type":"text/plain; charset=utf-8"}});await db.batch([db.prepare("UPDATE notification_channels SET enabled=0,updated_at=? WHERE id=?").bind(Date.now(),row.channel_id),db.prepare("UPDATE notification_unsubscribe_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL").bind(Date.now(),hash)]);return new Response("You have been unsubscribed from ReviewRadar email alerts.",{headers:{"Content-Type":"text/plain; charset=utf-8"}})}

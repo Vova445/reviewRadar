@@ -1,4 +1,6 @@
 import { ANALYSIS_PROMPT_VERSION, estimateCostMicros, minimizePII, monthKey, parseClassification, sha256Hex, type AIProvider } from "./ai-review";
+import { reserveEntitlement } from "./entitlements";
+import { queueAlertEvent } from "./alert-delivery";
 
 export type AnalysisMessage = { jobId: string; reviewId: string; workspaceId: string };
 type DB = D1Database;
@@ -17,7 +19,10 @@ export async function deliverPendingAnalysis(db: DB, queue: Queue<AnalysisMessag
 export async function processAnalysis(message: AnalysisMessage, db: DB, provider: AIProvider, now = Date.now()) {
   const job = await db.prepare("SELECT j.*,r.rating,c.comment,c.author_name FROM analysis_jobs j JOIN reviews r ON r.id=j.review_id JOIN review_source_content c ON c.review_id=r.id WHERE j.id=? AND j.review_id=? AND j.workspace_id=?").bind(message.jobId, message.reviewId, message.workspaceId).first<{id:string;workspace_id:string;review_id:string;text_hash:string;status:string;attempts:number;rating:number;comment:string|null;author_name:string|null}>();
   if (!job || job.status === "completed") return;
-  await db.prepare("UPDATE analysis_jobs SET status='running',attempts=attempts+1,updated_at=? WHERE id=?").bind(now, job.id).run();
+  const claim=await db.prepare("UPDATE analysis_jobs SET status='running',attempts=attempts+1,updated_at=? WHERE id=? AND (status!='running' OR updated_at<?)").bind(now,job.id,now-120_000).run();
+  if(Number(claim.meta.changes??0)===0)return{duplicate:true};
+  const entitlement=await reserveEntitlement(db,{workspaceId:job.workspace_id,metric:"ai_analyses",eventKey:job.id,now});
+  if(!entitlement.allowed){await db.prepare("UPDATE analysis_jobs SET status='budget_exceeded',error='plan_limit_exceeded:ai_analyses',updated_at=? WHERE id=?").bind(now,job.id).run();return{entitlementExceeded:true,limit:entitlement.limit}}
   const text = minimizePII(job.comment || "", job.author_name);
   const cacheKey = await sha256Hex(`${ANALYSIS_PROMPT_VERSION}\n${provider.model || DEFAULT_MODEL}\n${text}`);
   const cached = await db.prepare("SELECT output_json FROM analysis_cache WHERE cache_key=?").bind(cacheKey).first<{output_json:string}>();
@@ -60,6 +65,7 @@ async function saveAnalysis(db: DB, job: {review_id:string;workspace_id:string;r
     db.prepare("INSERT INTO workspace_usage_monthly(workspace_id,period_month,ai_analyses) VALUES(?,?,1) ON CONFLICT(workspace_id,period_month) DO UPDATE SET ai_analyses=ai_analyses+1").bind(job.workspace_id, monthKey(new Date(now))),
     db.prepare("UPDATE analysis_jobs SET status='completed',error=NULL,updated_at=? WHERE review_id=?").bind(now, job.review_id),
   ]);
+  if(output.sentiment==="negative")await queueAlertEvent(db,{workspaceId:job.workspace_id,eventType:"negative_sentiment",eventKey:`negative:${job.review_id}`,title:"Negative review sentiment",message:`A ${job.rating}-star review was classified as negative: ${output.topics.slice(0,3).join(", ")||"negative feedback"}.`,occurredAt:now});
 }
 
 export async function markAnalysisDLQ(db: DB, message: AnalysisMessage, error = "queue_retry_exhausted") {

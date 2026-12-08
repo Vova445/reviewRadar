@@ -27,6 +27,8 @@ async function eraseAccount(db: D1Database, userId: string) {
       db.prepare("DELETE FROM topics WHERE workspace_id=?").bind(id),
       db.prepare("DELETE FROM sync_jobs WHERE workspace_id=?").bind(id),
       db.prepare("DELETE FROM locations WHERE workspace_id=?").bind(id),
+      db.prepare("DELETE FROM wayforpay_events WHERE order_reference IN (SELECT order_reference FROM wayforpay_orders WHERE workspace_id=?)").bind(id),
+      db.prepare("DELETE FROM wayforpay_orders WHERE workspace_id=?").bind(id),
       db.prepare("DELETE FROM google_connections WHERE workspace_id=?").bind(id),
       db.prepare("DELETE FROM oauth_connections WHERE workspace_id=?").bind(id),
       db.prepare("DELETE FROM workspace_subscriptions WHERE workspace_id=?").bind(id),

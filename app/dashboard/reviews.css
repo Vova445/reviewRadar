@@ -7,6 +7,7 @@
 .reviewResultBar{min-height:58px}
 .reviewResultBar b{color:#686b63}
 .reviewResultBar button{cursor:pointer}
+.reviewExport{margin-left:auto;margin-right:18px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;color:#343730;font-size:9px;font-weight:850;text-decoration:none}.reviewExport:hover{border-color:#d9573d;color:#d9573d}
 .reviewTableWrap{overflow-x:auto;border:1px solid var(--line);border-radius:16px;background:#f8f5ed}
 .reviewTable{width:100%;border-collapse:collapse;text-align:left}
 .reviewTable th{padding:13px 14px;color:#858880;font-size:8px;font-weight:900;letter-spacing:.1em;text-transform:uppercase;border-bottom:1px solid var(--line);white-space:nowrap}

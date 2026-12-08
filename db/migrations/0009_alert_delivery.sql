@@ -1,0 +1,12 @@
+ALTER TABLE notification_channels ADD COLUMN verification_hash TEXT;
+ALTER TABLE notification_channels ADD COLUMN verification_expires_at INTEGER;
+ALTER TABLE notification_channels ADD COLUMN encryption_key_id TEXT;
+ALTER TABLE alert_rules ADD COLUMN period_minutes INTEGER NOT NULL DEFAULT 1440;
+ALTER TABLE notification_deliveries ADD COLUMN next_attempt_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notification_deliveries ADD COLUMN locked_until INTEGER;
+ALTER TABLE notification_deliveries ADD COLUMN payload_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE notification_deliveries ADD COLUMN delivery_key TEXT;
+CREATE TABLE IF NOT EXISTS alert_rule_channels (rule_id TEXT NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE, PRIMARY KEY(rule_id,channel_id));
+CREATE TABLE IF NOT EXISTS notification_preferences (workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE, timezone TEXT NOT NULL DEFAULT 'Europe/Kyiv', quiet_start TEXT, quiet_end TEXT, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS notification_unsubscribe_tokens (token_hash TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, used_at INTEGER);
+CREATE INDEX IF NOT EXISTS idx_alert_delivery_due ON notification_deliveries(status,next_attempt_at,locked_until);
